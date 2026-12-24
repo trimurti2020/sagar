@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyChat</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#eef3f8;color:#14233a;height:100vh;display:flex;flex-direction:column}
+header,form{display:flex;gap:6px;padding:10px;background:#1d4e89;color:#fff;align-items:center;flex-wrap:wrap}
+input{flex:1;min-width:0;padding:10px;border:0;border-radius:6px;font-size:16px}
+button{padding:10px;border:0;border-radius:6px;background:#ffc857;color:#14233a;font-size:15px}
+#log{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+p{margin:0;padding:8px 12px;border-radius:10px;background:#fff;max-width:80%;align-self:flex-start;overflow-wrap:anywhere}
+p.me{align-self:flex-end;background:#cfe3ff}
+#call{display:none;position:fixed;inset:0;background:#000;flex-direction:column}
+video{flex:1;min-height:0;width:100%}
+</style>
+<header><span id="me" style="width:100%">Connecting…</span>
+<input id="friend" placeholder="Friend's ID"><button id="audio">Audio</button><button id="video">Video</button></header>
+<div id="log"></div>
+<form id="f"><input id="msg" placeholder="Message"><button>Send</button></form>
+<div id="call"><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><button id="end">End call</button></div>
+<script src="peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let id;try{id=localStorage.id;$('friend').value=localStorage.friend||''}catch(e){}
+if(!id){id='mc-'+Math.random().toString(36).slice(2,10);try{localStorage.id=id}catch(e){}}
+const peer=new Peer(id), conns={};let call,stream;
+function show(t,me){const p=document.createElement('p');p.textContent=t;if(me)p.className='me';$('log').append(p);p.scrollIntoView()}
+peer.on('open',()=>$('me').textContent='My ID: '+id);
+peer.on('disconnected',()=>setTimeout(()=>peer.destroyed||peer.reconnect(),3000));
+peer.on('error',e=>show(e.type==='peer-unavailable'?'Friend is offline or the ID is wrong.':'Connection problem: '+e.type));
+function wire(c){conns[c.peer]=c;c.on('data',d=>show(c.peer+': '+d));c.on('close',()=>delete conns[c.peer])}
+peer.on('connection',wire);
+function friend(){const f=$('friend').value.trim();if(f)try{localStorage.friend=f}catch(e){}return f}
+$('f').onsubmit=e=>{e.preventDefault();const t=$('msg').value.trim(),f=friend();if(!t||!f)return;
+ let c=conns[f];const go=()=>{c.send(t);show(t,true);$('msg').value=''};
+ if(c&&c.open)return go();c=peer.connect(f,{reliable:true});wire(c);c.on('open',go)};
+async function media(video){stream=await navigator.mediaDevices.getUserMedia({audio:true,video});$('local').srcObject=stream;$('local').style.display=video?'':'none';$('call').style.display='flex'}
+function end(){if(call)call.close();if(stream)stream.getTracks().forEach(t=>t.stop());call=stream=null;$('call').style.display='none'}
+function attach(c){call=c;c.on('stream',s=>$('remote').srcObject=s);c.on('close',end)}
+async function start(video){const f=friend();if(!f||call)return;try{await media(video);attach(peer.call(f,stream,{metadata:{video}}))}catch(e){end();show('Allow camera and microphone, then try again.')}}
+peer.on('call',async c=>{if(call||!confirm((c.metadata.video?'Video':'Audio')+' call from '+c.peer+'. Answer?'))return c.close();
+ try{await media(c.metadata.video);attach(c);c.answer(stream)}catch(e){c.close();end()}});
+$('audio').onclick=()=>start(false);$('video').onclick=()=>start(true);$('end').onclick=end;
+</script>
